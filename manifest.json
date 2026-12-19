@@ -1,0 +1,15 @@
+{
+  "name": "DracoPS",
+  "short_name": "DracoPS",
+  "description": "Top up Egg, gacha, custom item, dan profil GrowID DracoPS.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07040d",
+  "theme_color": "#07040d",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
