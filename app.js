@@ -1046,7 +1046,7 @@
     const set = S.settings || {};
     const coinId = Number(set.coin_item_id) || 0;
     const id = c.price_item_id == null ? coinId : Number(c.price_item_id);
-    if (!c.price_item_id || id === coinId) return { id, name: 'Coin', icon: `<img src="${COIN}" alt="" style="width:20px;height:20px">` };
+    if (!c.price_item_id || id === coinId) return { id, name: 'Egg', icon: `<img src="${COIN}" alt="" style="width:20px;height:20px">` };
     const lk = arr(set.locks).find((l) => Number(l.id) === id) || ({ 7188: { name: 'BDL' }, 8470: { name: 'GDL' }, 2950: { name: 'DGL' } })[id] || { name: 'Item ' + id };
     return { id, name: lk.name, icon: `<img data-wiki="${esc(lk.name)}" alt="" style="width:20px;height:20px;object-fit:contain">` };
   }
