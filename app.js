@@ -17,7 +17,7 @@
   const isAdmin = () => ['admin', 'owner'].includes(S.profile?.role);
   const isOwner = () => S.profile?.role === 'owner';
   const freeGacha = () => ['owner', 'streamer'].includes(S.profile?.role);
-  const ROLE_NAME = { owner: 'Owner', admin: 'Admin', streamer: 'Streamer', user: 'Player' };
+  const ROLE_NAME = { owner: 'Founder', admin: 'Admin', streamer: 'Streamer', user: 'Player' };
   const initials = (s) => (String(s || '?').replace(/[^a-z0-9]/gi, '').slice(0, 2) || '?').toUpperCase();
   const fmtDate = (d) => d ? new Date(d).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
   const ago = (d) => {
@@ -106,6 +106,7 @@
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>', chev: '<path d="M9 6l6 6-6 6"/>',
     dl: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
     dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="16" cy="16" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="16" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="16" r="1.3" fill="currentColor"/>',
+    bell: '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9zM10 19a2 2 0 004 0"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
     card: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 16.5c.8-1.6 2-2.4 3.5-2.4s2.7.8 3.5 2.4M14 10h4M14 13h3"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>'
   };
   const ic = (n, color, size) => `<svg viewBox="0 0 24 24" width="${size || 22}" height="${size || 22}" fill="none" stroke="${color || 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
@@ -113,9 +114,11 @@
   // ---------------------------------------------------------------- data
   async function loadMe() {
     S.session = await API.session();
-    if (!S.session) { S.profile = S.stats = null; return; }
+    if (!S.session) { S.profile = S.stats = S.pub = null; S.canMod = false; S.nUser = null; S.notifs = []; clearInterval(S.nTimer); return; }
     S.profile = await API.me();
     S.stats = S.profile?.game_user_id ? await API.myStats(S.profile.game_user_id) : null;
+    await loadPub();
+    if (S.session && S.nUser !== S.session.user?.id) { S.nUser = S.session.user?.id; startNotifs(); }
   }
   async function settings() { if (!S.settings) S.settings = await API.settings(); return S.settings; }
   const coins = () => (S.stats ? Number(S.stats.coins || 0) : 0);
@@ -134,6 +137,8 @@
     profil: { t: 'Profil', v: viewProfile, auth: true, nav: 'akun' },
     sambung: { t: 'Sambungkan ke Game', v: viewLink, auth: true, nav: 'akun', back: true },
     toprich: { t: 'Hall of Dragons', v: viewTopRich, nav: 'rich' },
+    market: { t: 'Market', v: viewMarket, nav: 'market' },
+    chat: { t: 'Chat', v: viewChat, nav: 'chat' },
     staff: { t: 'Staff DracoPS', v: viewStaff, nav: '' },
     discord: { t: 'Discord DracoPS', v: viewDiscord, nav: '', back: true },
     whatsapp: { t: 'WhatsApp DracoPS', v: viewWhatsApp, nav: '', back: true },
@@ -149,11 +154,11 @@
       : `<button class="ib mob" data-act="openDrawer" aria-label="Buka menu">${ic('menu', '#fff')}</button>`;
     const brand = `<img src="logo.png" alt="" style="width:38px;height:38px;border-radius:10px;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,.12)"><span class="ttl brand">Draco<b>PS</b></span>`;
     const title = S.route === '' ? brand : `<span class="ttl mob">${esc(r.t)}</span><a href="#/" class="dbrand">${brand}</a>`;
-    const L = [['', 'Beranda'], ['gacha', 'Gacha'], ['shop', 'Custom Item'], ['topup', 'Top Up'], ['toprich', 'Hall of Dragons'], ['howto', 'Cara Main'], ['discord', 'Komunitas']];
+    const L = [['', 'Beranda'], ['market', 'Market'], ['chat', 'Chat'], ['gacha', 'Gacha'], ['shop', 'Custom Item'], ['topup', 'Top Up'], ['toprich', 'Hall of Dragons'], ['howto', 'Cara Main']];
     if (isAdmin()) L.push(['admin', 'Admin']);
     const tn = `<nav class="tn" aria-label="Menu utama">${L.map(([k, l]) => `<a href="#/${k}" class="${S.route === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
     const right = S.session
-      ? `<a class="chip" href="#/topup"><img src="${COIN}" alt="">${nf(coins())}</a><a href="#/profil" aria-label="Profil">${avatar(S.profile?.avatar_url, S.profile?.username, 38)}</a>`
+      ? `${bellHtml()}<a class="chip" href="#/topup"><img src="${COIN}" alt="">${nf(coins())}</a><a href="#/profil" aria-label="Profil">${avatar(S.profile?.avatar_url, S.profile?.username, 38)}</a>`
       : `<a class="btn s" href="#/login">Masuk</a>`;
     h.innerHTML = left + title + tn + right;
     h.classList.remove('hide');
@@ -164,13 +169,15 @@
     const WL = px(['............', '....xxxx....', '...x....x...', '...x....x...', '..xxxxxxxx..', '..x......x..', '..x..xx..x..', '..x..xx..x..', '..x...x..x..', '..x......x..', '..xxxxxxxx..', '............']);
     const HOME = px(['.....xx.....', '....xxxx....', '...xxxxxx...', '..xxxxxxxx..', '.xxxxxxxxxx.', '..xxxxxxxx..', '..xxxxxxxx..', '..xxx..xxx..', '..xxx..xxx..', '..xxx..xxx..', '..xxx..xxx..', '............']);
     const USER = px(['....xxxx....', '...xxxxxx...', '...xxxxxx...', '...xxxxxx...', '....xxxx....', '............', '..xxxxxxxx..', '.xxxxxxxxxx.', '.xxxxxxxxxx.', '.xxxxxxxxxx.', '............', '............']);
+    const SHOP = px(['............', '.xxxxxxxxxx.', 'x.x.x..x.x.x', 'xxxxxxxxxxxx', '.xxxxxxxxxx.', '............', '.x........x.', '.x.xxx.xx.x.', '.x.x.x.xx.x.', '.x.x.x....x.', '.xxxxxxxxxx.', '............']);
+    const CHAT = px(['............', '.xxxxxxxxxx.', 'xxxxxxxxxxxx', 'xx........xx', 'xx.xx.xx..xx', 'xx........xx', 'xxxxxxxxxxxx', '.xxxxxxxxxx.', '..xx........', '..x.........', '............', '............']);
     const POD = '<svg class="pxi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 11h7v10h-7zM2.5 15h6v6h-6zM15.5 17h6v4h-6z"/><path d="M8.5 8.5l1-5 2.5 2.5 2.5-2.5 1 5z"/></svg>';
     $('nav').classList.add('dkc');
     $('nav').innerHTML = `<svg class="dk-bg" viewBox="0 0 360 70" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 H136 C150 0 152 36 180 36 C208 36 210 0 224 0 H360 V70 H0 Z"/></svg>
       <a href="#/shop" class="dk-a${a('shop')}">${WL}<span>Item</span></a>
-      <a href="#/topup" class="dk-a${a('top')}"><img src="${COIN}" alt="" class="pxi egg"><span>Top Up</span></a>
+      <a href="#/market" class="dk-a${a('market')}">${SHOP}<span>Market</span></a>
       <a href="#/" class="dk-h${a('home')}" aria-label="Beranda">${HOME}</a>
-      <a href="#/toprich" class="dk-a${a('rich')}">${POD}<span>Rank</span></a>
+      <a href="#/chat" class="dk-a${a('chat')}">${CHAT}<span>Chat</span></a>
       <a href="${S.session ? '#/profil' : '#/login'}" class="dk-a${a('akun')}">${USER}<span>${S.session ? 'Akun' : 'Masuk'}</span></a>`;
     $('nav').classList.remove('hide');
   }
@@ -190,6 +197,8 @@
       <nav style="padding:6px 10px 0;display:flex;flex-direction:column;gap:2px">
         <p class="dlab">Menu</p>
         ${m('#/', '', ic('home'), 'Beranda')}
+        ${m('#/market', 'market', ic('gift'), 'Market', '<span class="pill" style="background:#222;color:#fff">Baru</span>')}
+        ${m('#/chat', 'chat', ic('wa'), 'Chat')}
         ${m('#/topup', 'topup', `<img src="${COIN}" alt="">`, 'Top Up Egg')}
         ${m('#/shop', 'shop', ic('gift'), 'Custom Item')}
         ${m('#/gacha', 'gacha', ic('dice', '#ffb02e'), 'Gacha', '<span class="pill" style="background:rgba(255,176,46,.16);color:var(--am)">Baru</span>')}
@@ -209,6 +218,8 @@
 
   async function render() {
     S.timers.forEach((t) => { clearInterval(t); clearTimeout(t); }); S.timers = [];
+    (S.cleanup || []).forEach((f) => { try { f(); } catch (e) {} }); S.cleanup = [];
+    const np = $('npanel'); if (np) np.remove();
     closeModal(); $('drawer').classList.remove('show');
     const raw = location.hash.replace(/^#\/?/, '');
     const [path, q] = raw.split('?');
@@ -220,6 +231,7 @@
     if (r.admin && !isAdmin()) { location.hash = '#/'; return; }
     if (S.route === 'login' && S.session) { location.hash = '#/'; return; }
     document.body.classList.toggle('bare', !!r.bare);
+    document.body.dataset.route = S.route;
     if (r.bare) { $('hdr').classList.add('hide'); $('nav').classList.add('hide'); }
     else { header(r); nav(r.nav); drawer(); }
     const v = $('view');
@@ -340,7 +352,7 @@
             ? `<h1 class="hb-t">Selamat datang di Draco<b>PS</b></h1>
                <p class="hb-s">Top up Egg, buka gacha, dan beli custom item.</p>
                <div class="row" style="margin-top:12px"><a class="btn" style="flex:1" href="#/login?m=daftar">Daftar</a><a class="btn o" style="flex:1" href="#/login">Masuk</a></div>`
-            : `<div class="row" style="gap:12px">${avatar(S.profile?.avatar_url, S.profile?.username, 52)}<div style="min-width:0"><h1 class="hb-t">Halo, ${esc(S.profile?.username)}</h1>
+            : `<div class="row" style="gap:12px">${avatar(S.profile?.avatar_url, S.profile?.username, 52)}<div style="min-width:0"><h1 class="hb-t">Halo, ${esc(S.profile?.username)}</h1>${roleChips(S.pub)}
                <p class="hb-s">${linked ? `${tier[1]} · LV ${nf(S.stats?.level)}` : 'Belum sambung game'}</p></div></div>
                <div class="hb-st"><span><b data-count="${coins()}">${nf(coins())}</b> Egg</span><span><b>${linked ? lockShort(S.stats?.lock_value) : '-'}</b> Lock</span><span><b>${rank ? '#' + rank : '-'}</b> Rank</span></div>`}
         </div>
@@ -656,7 +668,7 @@
             <span style="display:block;border:4px solid var(--card);border-radius:50%">${avatar(p.avatar_url, p.username, 80)}</span>
             <button data-act="avatar" aria-label="Ganti foto profil" style="position:absolute;right:-4px;bottom:-2px;width:36px;height:36px;border-radius:50%;border:3px solid var(--card);background:var(--em);display:grid;place-items:center;cursor:pointer;padding:0">${ic('cam', '#fff', 16)}</button>
           </div>
-          <div class="row"><h1 style="font:800 24px Outfit,sans-serif;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">@${esc(p.username)}</h1><button class="ib" data-act="rename" aria-label="Ganti username">${ic('edit', '#8d99a0', 18)}</button></div>
+          <div class="row"><h1 style="font:800 24px Outfit,sans-serif;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">@${esc(p.username)}</h1><button class="ib" data-act="rename" aria-label="Ganti username">${ic('edit', '#8d99a0', 18)}</button></div>${roleChips(S.pub)}
           <div class="row" style="flex-wrap:wrap;gap:8px">
             ${linked ? `<span class="pill" style="background:rgba(35,165,90,.12);color:var(--ok)">● GrowID: ${esc(p.growid)}</span>` : `<span class="pill" style="background:rgba(255,176,46,.12);color:var(--am)">Belum tersambung</span>`}
             <span class="pill" style="background:rgba(199,155,255,.12);color:#d4b5ff">${roleName}</span>
@@ -1048,7 +1060,7 @@
     const id = c.price_item_id == null ? coinId : Number(c.price_item_id);
     if (!c.price_item_id || id === coinId) return { id, name: 'Egg', icon: `<img src="${COIN}" alt="" style="width:20px;height:20px">` };
     const lk = arr(set.locks).find((l) => Number(l.id) === id) || ({ 7188: { name: 'BDL' }, 8470: { name: 'GDL' }, 2950: { name: 'DGL' } })[id] || { name: 'Item ' + id };
-    return { id, name: lk.name, icon: `<img data-wiki="${esc(lk.name)}" alt="" style="width:20px;height:20px;object-fit:contain">` };
+    return { id, name: lk.name, icon: lk.img ? `<img src="${esc(lk.img)}" alt="" style="width:20px;height:20px;object-fit:contain">` : `<img data-wiki="${esc(lk.name)}" alt="" style="width:20px;height:20px;object-fit:contain">` };
   }
   const priceTag = (c, n) => (freeGacha() ? '<b style="color:#3ccf7c">GRATIS</b>' : `${curOf(c).icon}<b>${nf(c.price * (n || 1))}</b>`);
 
@@ -1325,11 +1337,11 @@
   // ---------------------------------------------------------------- admin
   async function viewAdmin(v) {
     const tab = S.query.get('tab') || 'order';
-    const tabs = [['order', 'Order'], ['item', 'Item'], ['gacha', 'Gacha'], ['event', 'Event'], ['member', 'Member'], ['staff', 'Staff'], ['admin', 'Role'], ['setelan', 'Setelan']];
+    const tabs = [['order', 'Order'], ['item', 'Item'], ['gacha', 'Gacha'], ['event', 'Event'], ['member', 'Member'], ['staff', 'Staff'], ['roles', 'Role'], ['admin', 'Akses'], ['setelan', 'Setelan']];
     v.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="go" data-href="#/admin?tab=${k}">${l}</button>`).join('')}</div><div id="adm" style="display:flex;flex-direction:column;gap:12px"><div class="loading"><span class="mini"></span></div></div>`;
     const box = $('adm');
     v.onclick = null;
-    await ({ order: admOrders, item: admItems, gacha: admGacha, event: admEvents, staff: admStaff, member: admMembers, admin: admAdmins, setelan: admSettings }[tab])(box);
+    await ({ order: admOrders, item: admItems, gacha: admGacha, event: admEvents, staff: admStaff, member: admMembers, roles: admRoles, admin: admAdmins, setelan: admSettings }[tab] || admOrders)(box);
     hydrateWiki(box);
   }
 
@@ -1484,7 +1496,7 @@
     const cur = list.find((i) => String(i.id) === editId) || { name: '', role: 'Junior Staff', color: '#e0a526', description: '', badge: '', image_url: null, sort: list.length + 1 };
     const state = { url: cur.image_url, color: cur.color };
     const colors = ['#ffcf3f', '#c79bff', '#ff6b9d', '#ff4d4d', '#4cc9ff', '#8f9bff', '#ff9f5a', '#4ade80'];
-    const roles = ['Owner', 'Co-Owner', 'Coder', 'Community Manager', 'Senior Staff', 'Junior Staff', 'Helper'];
+    const roles = [...new Set(['Founder', 'Co-Founder', 'Developer', 'Designer', 'Community Manager', 'Senior Staff', 'Junior Staff', 'Helper'].concat(arr(await API.roles()).map((r) => r.name)))];
     box.innerHTML = `
       <section class="card"><div class="ch"><b>Daftar Staff</b><a class="btn s" href="#/admin?tab=staff">+ Baru</a></div>
         <div class="cb" style="padding-top:2px;padding-bottom:2px">${list.map((m, i) => `<div class="li">
@@ -1546,7 +1558,7 @@
             <span class="t"><b>${esc(x.item_name)}${x.amount > 1 ? ' x' + x.amount : ''}</b><small>${esc(x.growid)} · ${esc(x.chest_name || '')} · ${x.free ? 'gratis' : nf(x.price)} · ${fmtDate(x.created_at)}${x.note ? ' · ' + esc(x.note) : ''}</small></span>
             <span class="pill" style="background:${st[x.status][1]}22;color:${st[x.status][1]}">${st[x.status][0]}</span>
             ${x.status === 'processing' ? `<button class="btn s gr" data-act2="gst" data-id="${x.id}" data-s="pending">Ulang</button>` : ''}</div>`).join('') || '<p class="empty">Belum ada yang buka peti.</p>'}</div></section>
-        <p class="note">Owner selalu gratis. Hadiah dikirim ke inventory pemain oleh script Lua saat pemain online, saldo Egg/lock dipotong saat itu juga.</p>`;
+        <p class="note">Founder selalu gratis. Hadiah dikirim ke inventory pemain oleh script Lua saat pemain online, saldo Egg/lock dipotong saat itu juga.</p>`;
       box.onclick = async (e) => {
         const b = e.target.closest('[data-act2="gst"]'); if (!b) return;
         await busy(b, async () => { await API.setGacha(+b.dataset.id, b.dataset.s); toast('Dikirim ulang saat pemain online'); admGacha(box); });
@@ -1638,7 +1650,8 @@
 
   async function admMembers(box) {
     let q = S.query.get('q') || '', list = [], total = 0;
-    const roleTag = (r) => r === 'owner' ? '<span class="pill" style="background:rgba(255,176,46,.16);color:var(--am)">Owner</span>'
+    const WROLES = arr(await API.roles()).filter((r) => r.game_role == null);
+    const roleTag = (r) => r === 'owner' ? '<span class="pill" style="background:rgba(255,176,46,.16);color:var(--am)">Founder</span>'
       : r === 'admin' ? '<span class="pill" style="background:rgba(150,70,255,.15);color:#ffd970">Admin</span>'
       : r === 'streamer' ? '<span class="pill" style="background:rgba(199,155,255,.16);color:#d4b5ff">Streamer</span>' : '';
     const prov = (p) => String(p || 'email').split(',').map((x) => x === 'discord' ? ic('discord', '#8f9bff', 15) : ic('mail', '#9aa4ab', 15)).join('');
@@ -1661,7 +1674,7 @@
         <section class="card"><div class="cb" style="padding-top:4px;padding-bottom:4px">
           ${list.map(row).join('') || '<p class="empty">Tidak ada member.</p>'}
         </div>${list.length < total ? `<div style="padding:0 14px 14px"><button class="btn o" style="width:100%" data-act="more">Muat lagi (${nf(total - list.length)})</button></div>` : ''}</section>
-        <p class="note">Admin bisa lepas akun game dan kirim link reset password. Ganti password dan hapus akun cuma Owner. Akun Owner nggak bisa diubah.</p>`;
+        <p class="note">Admin bisa lepas akun game dan kirim link reset password. Ganti password dan hapus akun cuma Founder. Akun Founder nggak bisa diubah.</p>`;
       $('mmForm').onsubmit = async (e) => { e.preventDefault(); q = $('mmQ').value.trim(); await load(); draw(); };
     };
     const sheet = (u) => {
@@ -1682,7 +1695,11 @@
             <div><span>Daftar</span><b>${d(u.created_at)}</b></div>
             <div><span>Login terakhir</span><b>${d(u.last_sign_in_at)}</b></div>
           </div>
-          ${!ok ? `<div class="bar" style="font-size:13px">${ic('shield', '#ffb02e')}<span>${u.id === S.session?.user?.id ? 'Ini akun kamu sendiri. Ubah lewat halaman Profil.' : u.role === 'owner' ? 'Akun Owner nggak bisa diubah dari sini.' : 'Cuma Owner yang bisa ubah akun admin.'}</span></div>` : `
+          <div class="act" style="flex-direction:column;align-items:stretch;gap:8px;cursor:default">
+            <span class="row" style="gap:12px">${ic('shield', '#f472b6', 20)}<span><b>Role web</b><small>Role game: ${u.game_role_name ? esc(u.game_role_name) : 'belum kebaca (pemain harus online)'}</small></span></span>
+            <div class="row"><select class="inp" id="mBadge" style="flex:1;min-width:0" aria-label="Role web"><option value="">Tanpa role web</option>${WROLES.map((r) => `<option value="${r.id}" ${Number(u.badge_role) === Number(r.id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select><button class="btn s" data-m="badge" style="min-height:48px">Simpan</button></div>
+            ${WROLES.length ? '' : '<small class="note">Belum ada role web. Bikin dulu di tab Role.</small>'}</div>
+          ${!ok ? `<div class="bar" style="font-size:13px">${ic('shield', '#ffb02e')}<span>${u.id === S.session?.user?.id ? 'Ini akun kamu sendiri. Ubah lewat halaman Profil.' : u.role === 'owner' ? 'Akun Founder nggak bisa diubah dari sini.' : 'Cuma Founder yang bisa ubah akun admin.'}</span></div>` : `
           <b style="font:700 13px Outfit,sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.05em">Aksi</b>
           ${u.growid ? `<button class="act" data-m="unlink">${ic('link', '#ffb02e', 20)}<span><b>Lepas akun game</b><small>Putus sambungan dengan GrowID ${esc(u.growid)}</small></span></button>` : ''}
           ${u.email ? `<button class="act" data-m="reset">${ic('mail', '#4cc9ff', 20)}<span><b>Kirim link reset password</b><small>Member bikin password baru sendiri lewat email</small></span></button>` : ''}
@@ -1708,6 +1725,7 @@
           if (!(await confirmBox('Lepas akun game?', `Web @${esc(u.username)} nggak tersambung lagi ke GrowID <b>${esc(u.growid)}</b>. Dia bisa sambung ulang pakai /cont.`, 'Lepas'))) return;
           await busy(b, async () => { await API.memberUnlink(u.id); u.growid = null; u.coins = null; toast('Akun game dilepas'); sheet(u); draw(); });
         }
+        if (m === 'badge') { const val = $('mBadge').value; await busy(b, async () => { await API.setBadge(u.id, val ? Number(val) : null); u.badge_role = val ? Number(val) : null; S.pp = {}; toast('Role web disimpan'); }); return; }
         if (m === 'reset') await busy(b, async () => { await API.resetPassword(u.email); toast('Link reset dikirim ke ' + u.email); });
         if (m === 'pw') {
           const pw = $('mPw').value;
@@ -1732,7 +1750,7 @@
   }
 
   async function admAdmins(box) {
-    const PILL = { owner: ['Owner', 'rgba(255,176,46,.14)', 'var(--am)'], admin: ['Admin', 'rgba(150,70,255,.14)', '#ff6b6b'], streamer: ['Streamer', 'rgba(199,155,255,.16)', '#d4b5ff'] };
+    const PILL = { owner: ['Founder', 'rgba(255,176,46,.14)', 'var(--am)'], admin: ['Admin', 'rgba(150,70,255,.14)', '#ff6b6b'], streamer: ['Streamer', 'rgba(199,155,255,.16)', '#d4b5ff'] };
     const pill = (r) => PILL[r] ? `<span class="pill" style="background:${PILL[r][1]};color:${PILL[r][2]}">${PILL[r][0]}</span>` : '';
     const draw = async (q) => {
       const [special, found] = await Promise.all([API.searchUsers(''), q ? API.searchUsers(q) : Promise.resolve([])]);
@@ -1751,10 +1769,10 @@
           <form id="usForm" class="row"><input class="inp" id="usQ" type="search" placeholder="Cari username, email, atau GrowID" value="${esc(q || '')}" style="flex:1;min-width:0"><button class="btn s gr" style="min-height:48px">Cari</button></form>
           <div>${arr(found).map((u) => row(u, pick(u))).join('') || (q ? '<p class="empty">Tidak ketemu.</p>' : '')}</div>
         </section>
-        ${group('owner', 'Owner', 'Akses penuh, gacha gratis.')}
+        ${group('owner', 'Founder', 'Akses penuh, gacha gratis.')}
         ${group('admin', 'Admin', 'Bisa buka Panel Admin: order, item, gacha, event, member, staff, setelan.')}
         ${group('streamer', 'Streamer', 'Buka gacha gratis tanpa potong saldo. Nggak bisa buka Panel Admin.')}
-        <p class="note">Cuma Owner yang bisa ngubah role.</p>`;
+        <p class="note">Cuma Founder yang bisa ngubah role.</p>`;
       $('usForm').onsubmit = (e) => { e.preventDefault(); draw($('usQ').value.trim()); };
     };
     box.onclick = async (e) => {
@@ -1802,13 +1820,23 @@
         <section class="card pad" style="display:flex;flex-direction:column;gap:10px">
           <b style="font:700 16px Outfit,sans-serif">Lock untuk Hall of Dragons</b>
           <div class="row note" style="font:700 11px Outfit,sans-serif;letter-spacing:.08em;text-transform:uppercase"><span style="flex:1.4">Nama</span><span style="flex:1">ID item</span><span style="flex:1">Nilai WL</span><span style="width:38px"></span></div>
-          ${locks.map((l, i) => `<div class="row"><input class="inp" data-lk="${i}" data-k="name" value="${esc(l.name)}" style="flex:1.4;min-width:0"><input class="inp" type="number" data-lk="${i}" data-k="id" value="${esc(l.id)}" style="flex:1;min-width:0"><input class="inp" type="number" data-lk="${i}" data-k="value" value="${esc(l.value)}" style="flex:1;min-width:0"><button class="btn s r" style="width:38px;padding:0" data-act="lkDel" data-i="${i}" aria-label="Hapus lock">✕</button></div>`).join('')}
+          ${locks.map((l, i) => `<div class="row"><button type="button" class="lk-img" data-act="lkImg" data-i="${i}" aria-label="Gambar ${esc(l.name || 'lock')}">${l.img ? `<img src="${esc(l.img)}" alt="">` : LOCK_PX}</button><input class="inp" data-lk="${i}" data-k="name" value="${esc(l.name)}" style="flex:1.4;min-width:0"><input class="inp" type="number" data-lk="${i}" data-k="id" value="${esc(l.id)}" style="flex:1;min-width:0"><input class="inp" type="number" data-lk="${i}" data-k="value" value="${esc(l.value)}" style="flex:1;min-width:0"><button class="btn s r" style="width:38px;padding:0" data-act="lkDel" data-i="${i}" aria-label="Hapus lock">✕</button></div>`).join('')}
           <button class="btn s gr" style="align-self:flex-start" data-act="lkAdd">+ Tambah lock</button>
+          <p class="note" style="margin:0">Pencet kotak gambar di kiri buat upload gambar lock. Gambarnya dipakai di Market, Gacha, dan saldo.</p>
         </section>
         <section class="card pad" style="display:flex;flex-direction:column;gap:10px">
           <b style="font:700 16px Outfit,sans-serif">Item yang tampil di profil</b>
           <div class="row" style="flex-wrap:wrap;gap:8px">${items.map((id, i) => `<button class="btn s gr" style="text-transform:none;letter-spacing:0" data-act="piDel" data-i="${i}">${Number(id) === Number(set.coin_item_id) ? 'Egg' : 'ID ' + esc(id)} ✕</button>`).join('') || '<span class="note">Belum ada.</span>'}</div>
           <div class="row"><input class="inp" id="piIn" type="number" min="0" placeholder="ID item" style="flex:1;min-width:0"><button class="btn s" style="min-height:48px" data-act="piAdd">Tambah</button></div>
+        </section>
+        <section class="card pad" style="display:flex;flex-direction:column;gap:12px">
+          <b style="font:700 16px Outfit,sans-serif">Market & Chat</b>
+          <label class="row" style="gap:10px;font-size:14px;cursor:pointer"><input type="checkbox" id="sMkOn" ${set.market_on !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:#f2f2f2">Market buka</label>
+          <div class="row"><label class="lbl" style="flex:1">Pajak market (%)<input class="inp" id="sMkTax" type="number" min="0" max="50" value="${esc(set.market_tax || 0)}"></label><label class="lbl" style="flex:1">Maks jualan / orang<input class="inp" id="sMkMax" type="number" min="1" value="${esc(set.market_max_listings || 10)}"></label></div>
+          <p class="note" style="margin-top:-6px">Pajak dipotong dari bayaran penjual. 0 = gratis. Bayaran market cuma Egg, BGL, dan GDL.</p>
+          <label class="row" style="gap:10px;font-size:14px;cursor:pointer"><input type="checkbox" id="sChOn" ${set.chat_on !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:#f2f2f2">Chat buka</label>
+          <label class="row" style="gap:10px;font-size:14px;cursor:pointer"><input type="checkbox" id="sChLink" ${set.chat_need_link !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:#f2f2f2">Wajib sambung akun game buat chat (anti akun palsu)</label>
+          <label class="lbl">Kata yang disensor (pisah pakai koma)<textarea class="inp" id="sChBad" rows="2">${esc(arr(set.chat_badwords).join(', '))}</textarea></label>
         </section>
         <section class="card pad" style="display:flex;flex-direction:column;gap:12px">
           <b style="font:700 16px Outfit,sans-serif">Pengumuman di Beranda</b>
@@ -1831,7 +1859,7 @@
         $('sBonusEx').textContent = be > 0 && ba > 0 ? `Contoh: beli ${be * 3} Egg dapat ${be * 3 + ba * 3} Egg${cp > 0 ? ', bayar ' + rp(be * 3 * cp) : ''}.` : 'Isi dua-duanya buat nyalain bonus. 0 = tanpa bonus.'; };
       ['sBe', 'sBa', 'sCp'].forEach((id) => { $(id).oninput = ex; }); ex();
     };
-    const EV = [['daftar', '👤 Member baru daftar'], ['sambung', '🔗 Sambung / lepas akun game'], ['topup', '🪙 Top up (order, terkirim, ditolak)'], ['beli', '🛍️ Beli custom item'], ['gacha', '✨ Legendary & Mythic dari gacha']];
+    const EV = [['daftar', '👤 Member baru daftar'], ['sambung', '🔗 Sambung / lepas akun game'], ['topup', '🪙 Top up (order, terkirim, ditolak)'], ['beli', '🛍️ Beli custom item'], ['gacha', '✨ Legendary & Mythic dari gacha'], ['market', '🛒 Market (jualan baru & terjual)'], ['chat', '🔇 Pemain di-mute di chat']];
     let wh = null;
     const drawWh = () => {
       const el = $('whBox'); if (!el) return;
@@ -1855,6 +1883,9 @@
       set.discord_desc = $('sDcDesc').value.trim(); set.wa_group = $('sWaGrp').value.trim(); set.wa_desc = $('sWaDesc').value.trim();
       set.coin_price = Math.max(0, Number($('sCp').value) || 0); set.coin_min = Math.max(1, Number($('sCmin').value) || 1); set.coin_max = Math.max(0, Number($('sCmax').value) || 0);
       set.bonus_every = Math.max(0, Number($('sBe').value) || 0); set.bonus_amount = Math.max(0, Number($('sBa').value) || 0);
+      set.market_on = $('sMkOn').checked; set.market_tax = Math.min(50, Math.max(0, Number($('sMkTax').value) || 0)); set.market_max_listings = Math.max(1, Number($('sMkMax').value) || 10);
+      set.chat_on = $('sChOn').checked; set.chat_need_link = $('sChLink').checked;
+      set.chat_badwords = $('sChBad').value.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
     };
     draw();
     box.onclick = async (e) => {
@@ -1869,6 +1900,13 @@
         if (a === 'piAdd') { const v = Number($('piIn').value); if ($('piIn').value !== '' && !items.includes(v)) items.push(v); }
         if (a === 'piDel') items.splice(+b.dataset.i, 1);
         draw();
+      }
+      if (a === 'lkImg') {
+        const f = await pickFile(); if (!f) return;
+        if (f.size > 1024 * 1024) return toast('Gambar maksimal 1 MB', true);
+        readInputs();
+        await busy(b, async () => { locks[+b.dataset.i].img = await API.upload(f, 'locks'); draw(); toast('Gambar lock dipasang, jangan lupa Simpan Setelan'); });
+        return;
       }
       if (a === 'qr') {
         const f = await pickFile(); if (!f) return;
@@ -1890,16 +1928,406 @@
             packages: pk.filter((p) => p.coin > 0).sort((x, y) => x.coin - y.coin), locks: locks.filter((l) => l.name && l.id), profile_items: items,
             announcement: set.announcement || null, discord_invite: set.discord_invite, discord_guild_id: set.discord_guild_id,
             discord_desc: set.discord_desc, wa_group: set.wa_group, wa_desc: set.wa_desc,
-            coin_price: set.coin_price, coin_min: set.coin_min, coin_max: set.coin_max, bonus_every: set.bonus_every, bonus_amount: set.bonus_amount });
+            coin_price: set.coin_price, coin_min: set.coin_min, coin_max: set.coin_max, bonus_every: set.bonus_every, bonus_amount: set.bonus_amount,
+            market_on: set.market_on, market_tax: set.market_tax, market_max_listings: set.market_max_listings, chat_on: set.chat_on, chat_need_link: set.chat_need_link, chat_badwords: set.chat_badwords });
           S.settings = null; toast('Setelan disimpan'); admSettings(box);
         });
       }
     };
   }
 
+  // ================================================================ ROLE
+  // Founder (owner) > Admin > role web (badge) > role game
+  // cuma 1 role yang tampil: yang paling tinggi.
+  // Founder > Admin > role buatan (urutan di Panel Admin > Role, paling atas = paling tinggi) > Streamer
+  function topRole(pp) {
+    if (!pp) return null;
+    if (pp.web_role === 'owner') return { name: 'Founder', bg: '#f2f2f2', fg: '#000', bd: '#f2f2f2' };
+    if (pp.web_role === 'admin') return { name: 'Admin', bg: '#262626', fg: '#fff', bd: '#3a3a3a' };
+    const c = [];
+    if (pp.game_role_name) c.push({ name: pp.game_role_name, color: pp.game_role_color || '#9a9a9a', sort: pp.game_role_sort ?? 9999, k: 0 });
+    if (pp.badge_name) c.push({ name: pp.badge_name, color: pp.badge_color || '#bbbbbb', sort: pp.badge_sort ?? 9999, k: 1 });
+    if (c.length) { c.sort((x, y) => x.sort - y.sort || x.k - y.k); const r = c[0]; return { name: r.name, bg: r.color + '22', fg: r.color, bd: r.color + '55' }; }
+    if (pp.web_role === 'streamer') return { name: 'Streamer', bg: '#1d1726', fg: '#d4b5ff', bd: '#2e2440' };
+    return null;
+  }
+  function roleChips(pp) {
+    const r = topRole(pp);
+    return r ? `<span class="rchips"><span class="rchip" style="background:${r.bg};color:${esc(r.fg)};border-color:${r.bd}">${esc(r.name)}</span></span>` : '';
+  }
+  S.pp = S.pp || {};
+  async function ensurePP(ids) {
+    const need = [...new Set(ids.filter((x) => x && !S.pp[x]))];
+    if (need.length) arr(await API.publicProfiles(need)).forEach((p) => (S.pp[p.id] = p));
+  }
+  async function loadPub() {
+    if (!S.profile) { S.pub = null; return; }
+    try { const r = arr(await API.publicProfiles([S.profile.id])); S.pub = r[0] || null; if (S.pub) S.pp[S.pub.id] = S.pub; } catch (e) { S.pub = null; }
+    try { S.canMod = await API.canModerate(); } catch (e) { S.canMod = false; }
+  }
+
+  // ================================================================ LOCK & MATA UANG
+  const LOCK_PX = '<svg viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M4 1h4v1H4zM3 2h1v2H3zM8 2h1v2H8zM2 4h8v7H2z"/><path d="M5 6h2v2H5zM5.5 8h1v1h-1z" fill="#000"/></svg>';
+  function lockOf(id) {
+    id = Number(id);
+    const set = S.settings || {};
+    const l = arr(set.locks).find((x) => Number(x.id) === id);
+    const def = { 242: 'WL', 1796: 'DL', 7188: 'BGL', 8470: 'GDL', 2950: 'DGL' }[id];
+    return { id, name: l?.short || def || l?.name || 'Item ' + id, full: l?.name || def || 'Item ' + id, img: l?.img || null };
+  }
+  function curIcon(id, size) {
+    const s = size || 18, set = S.settings || {};
+    if (Number(id) === Number(set.coin_item_id || 7776)) return `<img src="${COIN}" alt="" class="cur-i" style="width:${s}px;height:${s}px">`;
+    const l = lockOf(id);
+    return l.img ? `<img src="${esc(l.img)}" alt="" class="cur-i" style="width:${s}px;height:${s}px">` : `<span class="cur-i cur-lk" style="width:${s}px;height:${s}px">${LOCK_PX}</span>`;
+  }
+  function curName(id) { const set = S.settings || {}; return Number(id) === Number(set.coin_item_id || 7776) ? 'Egg' : lockOf(id).name; }
+  const MARKET_CUR = () => [Number((S.settings || {}).coin_item_id || 7776), 7188, 8470];
+
+  // ================================================================ NOTIFIKASI
+  S.notifs = S.notifs || [];
+  const NK = { wait: ['n-w', 'clock'], ok: ['n-o', 'check'], sold: ['n-s', 'gift'], fail: ['n-f', 'x'], info: ['n-i', 'info'] };
+  const unread = () => S.notifs.filter((n) => !n.read).length;
+  function bellHtml() {
+    const n = unread();
+    return `<button class="ib bell" data-act="notifs" aria-label="Notifikasi${n ? ', ' + n + ' belum dibaca' : ''}">${ic('bell', '#fff', 20)}${n ? `<span class="nbd">${n > 9 ? '9+' : n}</span>` : ''}</button>`;
+  }
+  function refreshBell() { const b = document.querySelector('#hdr .bell'); if (b) b.outerHTML = bellHtml(); const pl = $('npList'); if (pl) pl.innerHTML = notifList(); }
+  function notifList() {
+    return S.notifs.length ? S.notifs.map((n) => `<a class="nt${n.read ? '' : ' new'}" href="${esc(n.link || '#/')}"><span class="nic ${NK[n.kind]?.[0] || 'n-i'}">${ic(NK[n.kind]?.[1] || 'info', 'currentColor', 15)}</span>
+      <span class="nx"><b>${esc(n.title)}</b><span>${esc(n.body || '')}</span><small>${ago(n.created_at)}</small></span></a>`).join('') : '<p class="empty" style="padding:18px 0">Belum ada notifikasi</p>';
+  }
+  function popNotif(n) {
+    let t = $('ntoast');
+    if (!t) { t = document.createElement('div'); t.id = 'ntoast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.innerHTML = `<span class="nic ${NK[n.kind]?.[0] || 'n-i'}">${ic(NK[n.kind]?.[1] || 'info', 'currentColor', 17)}</span><span class="nx"><b>${esc(n.title)}</b><span>${esc(n.body || '')}</span></span>`;
+    t.onclick = () => { t.classList.remove('show'); if (n.link) location.hash = n.link; };
+    t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+    clearTimeout(popNotif.t); popNotif.t = setTimeout(() => t.classList.remove('show'), 5200);
+  }
+  function addNotif(n) {
+    if (!n || S.notifs.some((x) => x.id === n.id)) return;
+    S.notifs.unshift(n); S.notifs = S.notifs.slice(0, 30);
+    popNotif(n); refreshBell();
+    if (S.route === 'market' && typeof S.onMarketNotif === 'function') S.onMarketNotif();
+  }
+  async function startNotifs() {
+    clearInterval(S.nTimer);
+    if (!S.session) { S.notifs = []; return; }
+    try { S.notifs = arr(await API.notifs()); } catch (e) { S.notifs = []; }
+    refreshBell();
+    try { await API.onNotif(addNotif); } catch (e) {}
+    // cadangan kalau realtime mati: cek tiap 20 detik
+    S.nTimer = setInterval(async () => {
+      if (!S.session || document.hidden) return;
+      try { const l = arr(await API.notifs()); l.slice().reverse().forEach((n) => { if (!S.notifs.some((x) => x.id === n.id)) addNotif(n); }); } catch (e) {}
+    }, 20000);
+  }
+  function toggleNotifPanel() {
+    let p = $('npanel');
+    if (p) { p.remove(); return; }
+    p = document.createElement('div'); p.id = 'npanel';
+    p.innerHTML = `<div class="np-h"><b>Notifikasi</b><button class="np-x" data-np="close" aria-label="Tutup">${ic('x', '#aaa', 16)}</button></div><div id="npList">${notifList()}</div>`;
+    document.body.appendChild(p);
+    p.onclick = (e) => { if (e.target.closest('[data-np="close"]') || e.target.closest('a.nt')) p.remove(); };
+    setTimeout(() => document.addEventListener('click', function off(e) { if (!e.target.closest('#npanel') && !e.target.closest('.bell')) { p.remove(); document.removeEventListener('click', off); } }), 0);
+    if (unread()) { API.notifReadAll().catch(() => {}); setTimeout(() => { S.notifs.forEach((n) => (n.read = true)); refreshBell(); }, 1500); }
+  }
+
+  // ================================================================ MARKET
+  const LST = { pending: ['Menunggu login', 's-w'], processing: ['Dicek script…', 's-w'], active: ['Di Market', 's-o'], sold: ['Habis terjual', 's-s'],
+    cancel_pending: ['Dibalikin saat online', 's-w'], returning: ['Dibalikin…', 's-w'], cancelled: ['Dibatalkan', 's-x'], rejected: ['Item nggak ada', 's-f'] };
+  const TRS = { pending: ['Nunggu kamu online', 's-w'], processing: ['Dikirim…', 's-w'], paid: ['Selesai', 's-o'], payout_processing: ['Selesai', 's-o'], done: ['Selesai', 's-o'], failed: ['Gagal', 's-f'] };
+  const TRS_SELL = { pending: ['Pembeli diproses', 's-w'], processing: ['Pembeli diproses', 's-w'], paid: ['Bayaran nunggu kamu online', 's-w'], payout_processing: ['Bayaran dikirim…', 's-w'], done: ['Bayaran masuk', 's-o'], failed: ['Batal', 's-f'] };
+  const stChip = (m) => `<span class="schip ${m[1]}">${esc(m[0])}</span>`;
+  const itImg = (name, size) => `<img data-wiki="${esc(name)}" alt="" data-fallback="R" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated">`;
+
+  async function viewMarket(v) {
+    await settings();
+    const tab = S.query.get('tab') || 'semua';
+    const set = S.settings;
+    const tabs = [['semua', 'Semua'], ['saya', 'Jualan saya'], ['beli', 'Riwayat'], ['jual', '+ Jual item']];
+    const head = `<div class="mk-h"><div><h1 class="h1">Market</h1><p class="sub">Jual beli item antar pemain. Aman, item dititip dulu ke sistem.</p></div></div>
+      ${set.market_on === false ? `<div class="bar">${ic('info', '#ffb02e')}<span>Market lagi ditutup sementara sama admin.</span></div>` : ''}
+      <div class="tabs mk-tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="go" data-href="#/market?tab=${k}">${l}</button>`).join('')}</div>`;
+    S.onMarketNotif = null;
+    if (tab === 'jual') return marketSell(v, head);
+    if ((tab === 'saya' || tab === 'beli') && !S.session) { v.innerHTML = head + `<div class="card pad empty">Masuk dulu buat lihat jualan kamu.<br><br><a class="btn s" href="#/login">Masuk</a></div>`; return; }
+    if (tab === 'saya') return marketMine(v, head);
+    if (tab === 'beli') return marketHistory(v, head);
+    let q = S.query.get('q') || '', cur = Number(S.query.get('cur')) || 0;
+    const list = arr(await API.market({ q, cur }));
+    await ensurePP(list.map((l) => l.seller_id));
+    S.cache.mk = list;
+    v.innerHTML = head + `
+      <form class="mk-s" id="mkS"><span>${ic('search', '#777', 18)}</span><input id="mkQ" type="search" placeholder="Cari item…" value="${esc(q)}" aria-label="Cari item"></form>
+      <div class="mk-f">${[[0, 'Semua']].concat(MARKET_CUR().map((c) => [c, curName(c)])).map(([c, l]) => `<button class="${c === cur ? 'on' : ''}" data-act="go" data-href="#/market?cur=${c}${q ? '&q=' + encodeURIComponent(q) : ''}">${c ? curIcon(c, 15) : ''}${esc(l)}</button>`).join('')}</div>
+      <div class="mk-g">${list.map((l) => {
+        const pp = S.pp[l.seller_id];
+        return `<button class="mk-c" data-mk="${l.id}">
+          <span class="mk-i">${itImg(l.item_name, 44)}<span class="mk-q">x${nf(l.stock)}</span></span>
+          <b class="mk-n">${esc(l.item_name)}</b>
+          <span class="mk-sl">${esc(l.seller_name || pp?.username || '-')}${roleChips(pp, { short: true })}</span>
+          <span class="mk-p">${curIcon(l.currency_item_id, 16)}<b>${nf(l.price)}</b><small>/ item</small></span></button>`;
+      }).join('') || `<div class="card pad empty" style="grid-column:1/-1">Belum ada yang jualan${q || cur ? ' yang cocok' : ''}. Jadi yang pertama!<br><br><a class="btn s" href="#/market?tab=jual">+ Jual item</a></div>`}</div>
+      <a class="mk-fab" href="#/market?tab=jual">${ic('plus', '#000', 18)} Jual item</a>`;
+    $('mkS').onsubmit = (e) => { e.preventDefault(); location.hash = '#/market?q=' + encodeURIComponent($('mkQ').value.trim()) + (cur ? '&cur=' + cur : ''); };
+    v.onclick = (e) => { const c = e.target.closest('[data-mk]'); if (c) buySheet(list.find((x) => x.id === Number(c.dataset.mk))); };
+  }
+
+  function buySheet(l) {
+    if (!l) return;
+    const pp = S.pp[l.seller_id], mine = S.session && l.seller_id === S.session.user?.id;
+    let qty = 1;
+    const s = openSheet(`
+      <div style="padding:28px 18px 18px;display:flex;flex-direction:column;gap:14px">
+        <div class="row" style="gap:14px"><span class="mk-i" style="width:72px;height:72px">${itImg(l.item_name, 52)}</span>
+          <div style="flex:1;min-width:0"><b style="font:800 20px Outfit,sans-serif">${esc(l.item_name)}</b><br><span class="note">ID ${esc(l.item_id)} · stok ${nf(l.stock)}</span></div>
+          <button class="ib" data-close aria-label="Tutup">${ic('x', '#fff', 18)}</button></div>
+        <div class="row" style="gap:10px">${avatar(pp?.avatar_url, l.seller_name, 34)}<span style="flex:1;min-width:0"><b>${esc(l.seller_name || '-')}</b><br>${roleChips(pp)}</span></div>
+        ${l.description ? `<p style="margin:0;color:#bbb;font-size:14px;white-space:pre-line">${esc(l.description)}</p>` : ''}
+        ${mine ? `<div class="bar">${ic('info', '#aaa')}<span>Ini jualan kamu sendiri.</span></div>
+          <div class="row"><button class="btn o" style="flex:1" data-b="share">Bagikan ke chat</button><button class="btn r" style="flex:1" data-b="cancel">Batal jual</button></div>` : `
+        <div class="row qty"><span style="flex:1;color:#aaa">Jumlah</span><button class="btn s gr" data-b="-" aria-label="Kurangi">−</button><b id="bQ" style="min-width:36px;text-align:center;font-size:18px">1</b><button class="btn s gr" data-b="+" aria-label="Tambah">+</button></div>
+        <div class="rcpt"><div><span>Harga / item</span><b class="row" style="gap:6px">${curIcon(l.currency_item_id, 16)}${nf(l.price)}</b></div><div class="sep"></div>
+          <div><span>Total bayar</span><b class="row" style="gap:6px;font-size:18px">${curIcon(l.currency_item_id, 18)}<span id="bT">${nf(l.price)}</span></b></div></div>
+        <p class="note" style="margin:0">Kamu harus lagi online di game. ${esc(curName(l.currency_item_id))} dipotong dari inventory/backpack kamu, item langsung masuk.</p>
+        <button class="btn big" data-b="buy">Beli sekarang</button>`}
+        ${S.canMod && !mine ? '<button class="btn s gr" data-b="mod" style="align-self:flex-start">Hapus jualan (moderator)</button>' : ''}
+      </div>`);
+    const inner = $('sheetIn');
+    inner.onclick = async (e) => {
+      const b = e.target.closest('[data-b]'); if (!b) return;
+      const k = b.dataset.b;
+      if (k === '-' || k === '+') { qty = Math.max(1, Math.min(l.stock, qty + (k === '+' ? 1 : -1))); $('bQ').textContent = qty; $('bT').textContent = nf(qty * l.price); return; }
+      if (k === 'buy') {
+        if (!S.session) { closeSheet(); location.hash = '#/login'; return; }
+        if (!(await confirmBox('Beli item ini?', `${nf(qty)} ${esc(l.item_name)} seharga <b>${nf(qty * l.price)} ${esc(curName(l.currency_item_id))}</b>.`, 'Beli'))) return;
+        await busy(b, async () => { await API.marketBuy(l.id, qty); closeSheet(); toast('Pembelian diproses, tetap online di game ya'); location.hash = '#/market?tab=beli'; });
+      }
+      if (k === 'share') await busy(b, async () => { await API.chatSend('trade', '', l.id); closeSheet(); toast('Dibagikan ke room Jual beli'); location.hash = '#/chat?room=trade'; });
+      if (k === 'cancel' || k === 'mod') {
+        if (!(await confirmBox(k === 'mod' ? 'Hapus jualan ini?' : 'Batal jual?', 'Sisa item dibalikin ke inventory penjual saat dia online.', 'Ya, batalkan'))) return;
+        await busy(b, async () => { await API.marketCancel(l.id); closeSheet(); toast('Jualan dibatalkan'); render(); });
+      }
+    };
+    return s;
+  }
+
+  async function marketSell(v, head) {
+    if (!S.session) { v.innerHTML = head + `<div class="card pad empty">Masuk dulu buat jualan.<br><br><a class="btn s" href="#/login">Masuk</a></div>`; return; }
+    const linked = !!S.profile?.game_user_id;
+    let cur = MARKET_CUR()[0];
+    v.innerHTML = head + `
+      ${linked ? '' : `<a class="bar" href="#/sambung">${ic('link', '#ffb02e')}<span>Sambungkan akun game kamu dulu biar bisa jualan. <b>Sambungkan</b></span></a>`}
+      <form class="card pad" id="slF" style="display:flex;flex-direction:column;gap:12px">
+        <div class="row" style="gap:12px"><span class="mk-i" id="slImg" style="width:64px;height:64px;flex:none">${LOCK_PX}</span>
+          <div style="flex:1;min-width:0"><b id="slName" style="font:700 16px Outfit,sans-serif">Masukin ID item</b><br><span class="note" id="slHint">Nama item muncul otomatis</span></div></div>
+        <label class="lbl">ID item<input class="inp" id="slId" type="number" min="1" inputmode="numeric" required placeholder="Contoh: 9124"></label>
+        <div class="row"><label class="lbl" style="flex:1">Jumlah stok<input class="inp" id="slAmt" type="number" min="1" max="200" value="1" required></label>
+          <label class="lbl" style="flex:1">Harga per item<input class="inp" id="slPrice" type="number" min="1" required placeholder="0"></label></div>
+        <div class="lbl">Bayar pakai<div class="mk-f" id="slCur" style="margin:0">${MARKET_CUR().map((c) => `<button type="button" class="${c === cur ? 'on' : ''}" data-c="${c}">${curIcon(c, 15)}${esc(curName(c))}</button>`).join('')}</div></div>
+        <label class="lbl">Deskripsi (opsional)<textarea class="inp" id="slDesc" rows="2" maxlength="200" placeholder="Kondisi item, alasan jual, dll"></textarea></label>
+        <div class="rcpt"><div><span>Total kalau habis</span><b class="row" style="gap:6px" id="slTot">-</b></div>${Number(S.settings.market_tax) > 0 ? `<div><span>Pajak market</span><b>${nf(S.settings.market_tax)}%</b></div>` : ''}</div>
+        <div class="bar" style="font-size:13px;align-items:flex-start">${ic('shield', '#aaa')}<span>Biar aman, jualan kamu <b>nggak langsung tampil</b>. Pas kamu login ke game, script ngambil itemnya dari inventory/backpack kamu buat dititip. Kalau itemnya ada, jualan langsung masuk Market. Batal kapan aja, sisa item balik ke kamu.</span></div>
+        <button class="btn big" type="submit" ${linked ? '' : 'disabled'}>Pasang jualan</button>
+      </form>`;
+    const upd = () => {
+      const a = Number($('slAmt').value) || 0, p = Number($('slPrice').value) || 0;
+      $('slTot').innerHTML = a && p ? `${curIcon(cur, 16)}${nf(a * p)} ${esc(curName(cur))}` : '-';
+    };
+    let tm;
+    $('slId').oninput = () => {
+      clearTimeout(tm);
+      const id = Number($('slId').value);
+      if (!id) { $('slName').textContent = 'Masukin ID item'; $('slImg').innerHTML = LOCK_PX; return; }
+      tm = setTimeout(async () => {
+        const nm = await API.itemName(id).catch(() => null);
+        if (Number($('slId').value) !== id) return;
+        $('slName').textContent = nm || 'Item #' + id;
+        $('slHint').textContent = nm ? 'ID ' + id : 'Nama belum ada di database (/webitems), tetap bisa dijual';
+        $('slImg').innerHTML = nm ? itImg(nm, 46) : LOCK_PX; hydrateWiki($('slImg'));
+      }, 350);
+    };
+    $('slAmt').oninput = upd; $('slPrice').oninput = upd;
+    $('slCur').onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; cur = Number(b.dataset.c); $('slCur').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); upd(); };
+    $('slF').onsubmit = async (e) => {
+      e.preventDefault();
+      await busy($('slF').querySelector('[type=submit]'), async () => {
+        await API.marketCreate(Number($('slId').value), Number($('slAmt').value), Number($('slPrice').value), cur, $('slDesc').value.trim());
+        toast('Jualan dipasang, segera login ke game ya');
+        location.hash = '#/market?tab=saya';
+      });
+    };
+  }
+
+  async function marketMine(v, head) {
+    const list = arr(await API.myListings());
+    v.innerHTML = head + `
+      <section class="card"><div class="cb" style="padding-top:4px;padding-bottom:4px">${list.map((l) => `<div class="li">
+        <span class="mk-i" style="width:46px;height:46px;flex:none">${itImg(l.item_name, 32)}</span>
+        <span class="t"><b>${esc(l.item_name)}</b><small class="row" style="gap:6px">${curIcon(l.currency_item_id, 14)}${nf(l.price)} / item · ${l.status === 'active' ? 'sisa ' + nf(l.stock) + ' dari ' + nf(l.amount) : nf(l.amount) + ' item'}</small>
+          ${stChip(LST[l.status] || [l.status, 's-x'])}${l.note && ['rejected', 'cancelled'].includes(l.status) ? `<small style="color:#888">${esc(l.note)}</small>` : ''}</span>
+        ${['pending', 'active'].includes(l.status) ? `<button class="btn s o" data-cx="${l.id}">Batal</button>` : ''}</div>`).join('') || '<p class="empty">Kamu belum pernah jualan. <a href="#/market?tab=jual" style="text-decoration:underline">Jual item</a></p>'}</div></section>
+      ${list.some((l) => ['pending', 'processing', 'cancel_pending'].includes(l.status)) ? `<p class="note">Ada jualan yang nunggu kamu login ke game. Halaman ini update sendiri.</p>` : ''}`;
+    v.onclick = async (e) => {
+      const b = e.target.closest('[data-cx]'); if (!b) return;
+      if (!(await confirmBox('Batal jual?', 'Kalau item udah dititip, sisanya dibalikin ke inventory kamu saat online.', 'Batalkan'))) return;
+      await busy(b, async () => { await API.marketCancel(Number(b.dataset.cx)); toast('Jualan dibatalkan'); render(); });
+    };
+    S.onMarketNotif = () => { if (S.query.get('tab') === 'saya') render(); };
+    if (list.some((l) => ['pending', 'processing', 'cancel_pending', 'returning'].includes(l.status))) S.timers.push(setTimeout(() => { if (S.route === 'market' && S.query.get('tab') === 'saya') render(); }, 15000));
+  }
+
+  async function marketHistory(v, head) {
+    const list = arr(await API.myTrades()), me = S.session?.user?.id;
+    v.innerHTML = head + `
+      <section class="card"><div class="cb" style="padding-top:4px;padding-bottom:4px">${list.map((t) => { const buy = t.buyer_id === me; return `<div class="li">
+        <span class="mk-i" style="width:46px;height:46px;flex:none">${itImg(t.item_name, 32)}</span>
+        <span class="t"><b>${buy ? 'Beli' : 'Jual'} ${nf(t.qty)} ${esc(t.item_name)}</b>
+          <small class="row" style="gap:6px">${curIcon(t.currency_item_id, 14)}${buy ? '-' + nf(t.total) : '+' + nf(t.payout)} · ${buy ? 'dari ' + esc(t.seller_name || '-') : 'ke ' + esc(t.buyer_name || '-')} · ${ago(t.created_at)}</small>
+          ${stChip((buy ? TRS : TRS_SELL)[t.status] || [t.status, 's-x'])}${t.status === 'failed' && t.note ? `<small style="color:#888">${esc(t.note)}</small>` : ''}</span></div>`; }).join('') || '<p class="empty">Belum ada riwayat jual beli.</p>'}</div></section>`;
+    S.onMarketNotif = () => { if (S.query.get('tab') === 'beli') render(); };
+  }
+
+  // ================================================================ CHAT
+  const ROOMS = [['global', 'Global'], ['trade', 'Jual beli'], ['event', 'Event'], ['help', 'Bantuan']];
+  async function viewChat(v) {
+    await settings();
+    const room = ROOMS.some((r) => r[0] === S.query.get('room')) ? S.query.get('room') : 'global';
+    const msgs = arr(await API.chat(room));
+    await ensurePP(msgs.map((m) => m.user_id).concat(S.session ? [S.session.user?.id] : []));
+    const lids = [...new Set(msgs.map((m) => m.listing_id).filter(Boolean))];
+    const L = {};
+    await Promise.all(lids.map(async (id) => { L[id] = await API.listing(id); }));
+    const me = S.session?.user?.id;
+    const canPost = S.session && (room !== 'event' || S.canMod) && (S.settings.chat_on !== false || S.canMod);
+    const needLink = S.session && S.settings.chat_need_link !== false && !S.profile?.game_user_id && !S.canMod;
+    const card = (l) => !l ? '' : `<button class="cm-card" data-ls="${l.id}"><span class="mk-i" style="width:38px;height:38px">${itImg(l.item_name, 28)}</span>
+      <span style="flex:1;min-width:0;text-align:left"><b>${esc(l.item_name)}</b><small class="row" style="gap:5px">${curIcon(l.currency_item_id, 13)}${nf(l.price)} · ${l.status === 'active' && l.stock > 0 ? 'stok ' + nf(l.stock) : 'udah nggak tersedia'}</small></span>${ic('chev', '#777', 16)}</button>`;
+    const bubble = (m) => {
+      if (!m.user_id) return `<div class="cm-sys" data-id="${m.id}">${ic('gift', '#f5c44e', 14)} ${esc(m.body)}</div>`;
+      const pp = S.pp[m.user_id], mine = m.user_id === me;
+      const t = new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="cm${mine ? ' me' : ''}" data-id="${m.id}">${avatar(pp?.avatar_url, pp?.username, 32)}
+        <div class="cm-b"><div class="cm-w"><b>${esc(pp?.username || 'Pemain')}</b>${roleChips(pp, { short: true })}<small>${t}</small>
+          ${!m.deleted && (mine || S.canMod) ? `<button class="cm-more" data-more="${m.id}" aria-label="Pilihan pesan">⋯</button>` : ''}</div>
+          ${m.deleted ? '<i class="cm-del">Pesan dihapus</i>' : `${m.body && m.body !== '🛒' ? `<p>${esc(m.body)}</p>` : ''}${card(L[m.listing_id])}`}</div></div>`;
+    };
+    v.style.paddingBottom = '150px';
+    v.innerHTML = `
+      <div class="ch-h"><h1 class="h1">Chat</h1><span class="pill" id="chOn">${nf((await API.serverStatus().catch(() => null))?.online_players || 0)} online di game</span></div>
+      <div class="tabs ch-tabs">${ROOMS.map(([k, l]) => `<button class="${k === room ? 'on' : ''}" data-act="go" data-href="#/chat?room=${k}">${l}</button>`).join('')}</div>
+      ${room === 'event' ? '<p class="note" style="margin:0">Room Event cuma staff yang bisa nulis.</p>' : room === 'trade' ? '<p class="note" style="margin:0">Pamerin jualan kamu di sini. Transaksi tetap lewat Market biar aman.</p>' : ''}
+      <div class="ch-list" id="chList">${msgs.map(bubble).join('') || '<p class="empty">Belum ada pesan. Sapa duluan!</p>'}</div>
+      <form class="ch-in" id="chF">${!S.session ? `<a class="btn s" href="#/login" style="flex:1">Masuk buat ikut chat</a>`
+        : needLink ? `<a class="btn s o" href="#/sambung" style="flex:1">Sambungkan akun game buat chat</a>`
+        : !canPost ? `<span class="note" style="flex:1;text-align:center">${room === 'event' ? 'Cuma staff yang bisa nulis di sini' : 'Chat lagi ditutup admin'}</span>`
+        : `<input id="chT" maxlength="300" autocomplete="off" placeholder="Tulis pesan…" aria-label="Tulis pesan"><button class="ch-send" aria-label="Kirim">${ic('send', '#000', 18)}</button>`}</form>`;
+    const list = $('chList');
+    const toBottom = () => { list.lastElementChild?.scrollIntoView({ block: 'end' }); window.scrollTo(0, document.body.scrollHeight); };
+    setTimeout(toBottom, 60);
+    const f = $('chF');
+    if ($('chT')) f.onsubmit = async (e) => {
+      e.preventDefault();
+      const txt = $('chT').value.trim(); if (!txt) return;
+      const btn = f.querySelector('.ch-send'); btn.disabled = true;
+      try { await API.chatSend(room, txt); $('chT').value = ''; } catch (er) { toast(er.message, true); } finally { btn.disabled = false; $('chT').focus(); }
+    };
+    v.onclick = async (e) => {
+      const c = e.target.closest('[data-ls]');
+      if (c) { const l = L[c.dataset.ls] || await API.listing(Number(c.dataset.ls)); if (l && l.status === 'active' && l.stock > 0) { await ensurePP([l.seller_id]); buySheet(l); } else toast('Jualan ini udah nggak tersedia', true); return; }
+      const mb = e.target.closest('[data-more]'); if (!mb) return;
+      const m = msgs.find((x) => x.id === Number(mb.dataset.more)); if (!m) return;
+      const pp = S.pp[m.user_id], mine = m.user_id === me;
+      modal(`<h3 style="font-size:17px;margin:0">Pesan dari ${esc(pp?.username || 'pemain')}</h3>
+        <p style="margin:0;color:#aaa;font-size:14px">${esc(m.body)}</p>
+        <button class="btn r" id="cmDel">Hapus pesan</button>
+        ${S.canMod && !mine ? `<div class="row" style="gap:6px;flex-wrap:wrap">${[[10, '10 menit'], [60, '1 jam'], [1440, '1 hari']].map(([n, l]) => `<button class="btn s o" style="flex:1" data-mute="${n}">Mute ${l}</button>`).join('')}</div>
+          <input class="inp" id="cmWhy" placeholder="Alasan mute (opsional)">` : ''}
+        <button class="btn gr" data-act="closeModal">Tutup</button>`);
+      $('cmDel').onclick = () => busy($('cmDel'), async () => { await API.chatDelete(m.id); closeModal(); toast('Pesan dihapus'); });
+      $('modalBox').querySelectorAll('[data-mute]').forEach((b) => (b.onclick = () => busy(b, async () => { await API.chatMute(m.user_id, Number(b.dataset.mute), $('cmWhy').value.trim()); closeModal(); toast((pp?.username || 'Pemain') + ' di-mute'); })));
+    };
+    // pesan baru langsung muncul
+    const onMsg = async (m, type) => {
+      if (S.route !== 'chat' || !m || m.room !== room) return;
+      const old = list.querySelector(`[data-id="${m.id}"]`);
+      if (m.user_id) await ensurePP([m.user_id]);
+      if (m.listing_id && !L[m.listing_id]) L[m.listing_id] = await API.listing(m.listing_id);
+      const i = msgs.findIndex((x) => x.id === m.id);
+      if (i >= 0) msgs[i] = m; else msgs.push(m);
+      const html = bubble(m);
+      if (old) old.outerHTML = html;
+      else { const em = list.querySelector('.empty'); if (em) em.remove(); list.insertAdjacentHTML('beforeend', html); hydrateWiki(list.lastElementChild); const near = window.innerHeight + window.scrollY > document.body.scrollHeight - 260; if (near || m.user_id === me) toBottom(); }
+    };
+    let stop = null;
+    try { stop = API.onChat(room, onMsg); } catch (er) {}
+    S.cleanup.push(() => stop && stop());
+    // cadangan: cek pesan baru tiap 6 detik (kalau realtime belum nyala)
+    let lastId = msgs.length ? msgs[msgs.length - 1].id : 0;
+    S.timers.push(setInterval(async () => {
+      if (document.hidden || S.route !== 'chat') return;
+      try { const l = arr(await API.chat(room)); for (const m of l) { if (m.id > lastId || !msgs.some((x) => x.id === m.id && x.deleted === m.deleted)) await onMsg(m); } if (l.length) lastId = Math.max(lastId, l[l.length - 1].id); } catch (er) {}
+    }, 6000));
+  }
+
+  // ================================================================ ADMIN: ROLE
+  async function admRoles(box) {
+    const list = arr(await API.roles());
+    const editId = S.query.get('edit');
+    const cur = list.find((r) => String(r.id) === editId) || { name: '', color: '#f472b6', game_role: null, can_moderate: false, sort: list.length + 1 };
+    const colors = ['#f2f2f2', '#f5c44e', '#ff6b6b', '#f472b6', '#c79bff', '#8fb6ff', '#4cc9ff', '#4ade80', '#ff9f5a', '#9a9a9a'];
+    let color = cur.color, kind = cur.game_role != null ? 'game' : 'web';
+    const chip = (r) => roleChips(r.game_role != null ? { game_role_name: r.name, game_role_color: r.color } : { badge_name: r.name, badge_color: r.color });
+    box.innerHTML = `
+      <section class="card pad" style="display:flex;flex-direction:column;gap:8px">
+        <b style="font:700 16px Outfit,sans-serif">Cara kerja role</b>
+        <p class="note" style="margin:0"><b>Founder</b> = akun kamu (pemilik). <b>Role game</b> otomatis kebaca dari role pemain di game (Mod, Dev, Super Dev, dll) sesuai angka level role-nya. <b>Role web</b> (Designer, VIP, dll) dipasang manual ke member lewat tab Member.</p>
+      </section>
+      <section class="card"><div class="ch"><b>Daftar Role</b><a class="btn s" href="#/admin?tab=roles">+ Baru</a></div>
+        <div class="cb" style="padding-top:2px;padding-bottom:2px">
+          <div class="li">${roleChips({ web_role: 'owner' })}<span class="t"><small>Bawaan, akun pemilik</small></span></div>
+          ${list.map((r, i) => `<div class="li"><span style="display:flex;flex-direction:column;gap:2px"><button class="btn s gr" style="min-height:22px;width:30px;padding:0" data-rmv="${i}" data-d="-1" aria-label="Naikkan ${esc(r.name)}" ${i === 0 ? 'disabled' : ''}>▲</button><button class="btn s gr" style="min-height:22px;width:30px;padding:0" data-rmv="${i}" data-d="1" aria-label="Turunkan ${esc(r.name)}" ${i === list.length - 1 ? 'disabled' : ''}>▼</button></span>${chip(r)}<span class="t"><small>${r.game_role != null ? 'Role game · level ' + esc(r.game_role) : 'Role web'}${r.can_moderate ? ' · bisa moderasi' : ''}</small></span><a class="btn s o" href="#/admin?tab=roles&edit=${r.id}">Edit</a></div>`).join('') || '<p class="empty">Belum ada role. Tambah di bawah.</p>'}
+          <p class="note" style="margin:6px 0">Tiap pemain cuma nampilin <b>1 role paling tinggi</b>. Urutan di atas = paling tinggi. Founder dan Admin selalu paling atas.</p>
+        </div></section>
+      <form class="card pad" id="rlF" style="display:flex;flex-direction:column;gap:12px">
+        <b style="font:700 16px Outfit,sans-serif">${cur.id ? 'Edit Role' : 'Tambah Role'}</b>
+        <label class="lbl">Nama role<input class="inp" id="rlName" required maxlength="24" value="${esc(cur.name)}" placeholder="Contoh: Super Dev, Designer"></label>
+        <div class="lbl">Jenis<div class="mk-f" id="rlKind" style="margin:0"><button type="button" class="${kind === 'game' ? 'on' : ''}" data-k="game">Role game</button><button type="button" class="${kind === 'web' ? 'on' : ''}" data-k="web">Role web</button></div></div>
+        <label class="lbl" id="rlLvlBox" style="${kind === 'game' ? '' : 'display:none'}">Level role di game<input class="inp" id="rlLvl" type="number" min="1" value="${esc(cur.game_role ?? '')}" placeholder="Angka role, contoh 51"></label>
+        <p class="note" id="rlLvlHint" style="margin-top:-6px;${kind === 'game' ? '' : 'display:none'}">Angka ini sama kayak level role di server kamu (yang dipakai <code>hasRole</code>). Cek di Panel Admin → Member: role game pemain kebaca setelah dia online.</p>
+        <div class="lbl">Warna<div class="row" style="flex-wrap:wrap;gap:8px" id="rlCol">${colors.map((c) => `<button type="button" class="sw${c === color ? ' on' : ''}" style="background:${c}" data-c="${c}" aria-label="Warna ${c}"></button>`).join('')}<input type="color" id="rlPick" value="${esc(color)}" aria-label="Warna lain" style="width:34px;height:34px;border:0;background:none;padding:0"></div></div>
+        <label class="row" style="gap:10px;font-size:14px;cursor:pointer"><input type="checkbox" id="rlMod" ${cur.can_moderate ? 'checked' : ''} style="width:18px;height:18px;accent-color:#f2f2f2">Bisa moderasi (hapus chat, mute, hapus jualan market)</label>
+        <div class="lbl">Contoh<div id="rlPrev">${chip(cur)}</div></div>
+        <div class="row"><button class="btn" style="flex:1" type="submit">Simpan Role</button>${cur.id ? '<button type="button" class="btn r" id="rlDel">Hapus</button>' : ''}</div>
+      </form>`;
+    const prev = () => { $('rlPrev').innerHTML = chip({ name: $('rlName').value || 'Nama role', color, game_role: kind === 'game' ? 1 : null }); };
+    $('rlName').oninput = prev;
+    box.querySelectorAll('[data-rmv]').forEach((b) => (b.onclick = () => busy(b, async () => {
+      const i = +b.dataset.rmv, j = i + +b.dataset.d, o = list.slice(); [o[i], o[j]] = [o[j], o[i]];
+      for (let k = 0; k < o.length; k++) if (o[k].sort !== k + 1) await API.save('roles', { id: o[k].id, sort: k + 1 });
+      S.pp = {}; admRoles(box);
+    })));
+    $('rlKind').onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; kind = b.dataset.k; $('rlKind').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); $('rlLvlBox').style.display = $('rlLvlHint').style.display = kind === 'game' ? '' : 'none'; prev(); };
+    $('rlCol').onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; $('rlCol').querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === b)); prev(); };
+    $('rlPick').oninput = () => { color = $('rlPick').value; $('rlCol').querySelectorAll('.sw').forEach((x) => x.classList.remove('on')); prev(); };
+    if ($('rlDel')) $('rlDel').onclick = async () => { if (await confirmBox('Hapus role?', esc(cur.name) + ' dicabut dari semua member.', 'Hapus')) await busy($('rlDel'), async () => { await API.remove('roles', cur.id); toast('Role dihapus'); location.hash = '#/admin?tab=roles'; }); };
+    $('rlF').onsubmit = async (e) => {
+      e.preventDefault();
+      const lvl = Number($('rlLvl').value);
+      if (kind === 'game' && !(lvl > 0)) return toast('Isi level role game', true);
+      await busy($('rlF').querySelector('[type=submit]'), async () => {
+        await API.save('roles', { ...(cur.id ? { id: cur.id } : {}), name: $('rlName').value.trim(), color, game_role: kind === 'game' ? lvl : null, can_moderate: $('rlMod').checked, sort: cur.sort || list.length + 1 });
+        toast('Role disimpan'); location.hash = '#/admin?tab=roles'; if (!cur.id) admRoles(box);
+      });
+    };
+  }
+
   // ---------------------------------------------------------------- actions
   const actions = {
     openDrawer: () => { drawer(); $('drawer').classList.add('show'); },
+    notifs: () => toggleNotifPanel(),
     idcard: () => showIdCard(S.cache.rank),
     installApp: () => { $('drawer').classList.remove('show'); installApp(); },
     closeDrawer: () => $('drawer').classList.remove('show'),

@@ -1,6 +1,6 @@
 // DracoPS Web - service worker sederhana: biar bisa di-install dan cepat dibuka.
 // Data dari Supabase TIDAK disimpan di cache, selalu ambil yang terbaru.
-const CACHE = 'dracops-v8';
+const CACHE = 'dracops-v9';
 const SHELL = ['./', 'index.html', 'app.js', 'api.js', 'config.js', 'egg.png', 'logo.png', 'banner.jpg', 'icon-192.png', 'motion.js', 'gsap.min.js', 'ScrollTrigger.min.js', 'lenis.min.js'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));
