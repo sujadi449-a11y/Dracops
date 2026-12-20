@@ -1328,7 +1328,7 @@
         await wait(fast ? 0 : 250);
         if (n === 1) showPop(res[0]); else showMany(res);
         loadHist();
-      } catch (err) { toast(err.message, true); }
+      } catch (err) { const st = $('gStat'); if (st) st.textContent = ''; toast(err.message, true); }
       busy = false; v.querySelectorAll('[data-g]').forEach((x) => (x.disabled = false));
     };
     $('gSkip')?.addEventListener('change', (e) => { try { localStorage.setItem(skipKey, e.target.checked ? '1' : '0'); } catch (er) {} });
